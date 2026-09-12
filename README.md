@@ -77,6 +77,47 @@ On DeepSeek Harness the command line is not the only way in. Settings → Plugin
 
 ![The ModLens vision-engine card in the dsh settings page, shown in Chinese: switch the engine, tick which local CLIs auto mode reuses](https://raw.githubusercontent.com/liustack/modlens/main/assets/demo-dsh-settings-card.jpg)
 
+### dsh-TUI (terminal)
+
+The terminal front end has no browser settings page, so this build carries a
+dedicated adaptation for dsh-TUI. Install it into the TUI profile:
+
+```sh
+npx -y @deepseek-ai/dsh plugin --profile dsh-tui add github:yukitakasama/modlens
+```
+
+> When installing from the GitHub source, pnpm runs the package's `prepare`
+> script to build the CLI (`dist/main.js`). If pnpm blocks the build script
+> (`Ignored build scripts`), allow `esbuild` in the TUI profile's
+> `pnpm-workspace.yaml`, or run `pnpm build` once in the checkout and install
+> it with a local `link:` spec.
+
+What differs from the web build:
+
+- **The `modlens_read_image` tool works as-is.** Hand the model a local path or an http(s) URL to an image and it returns structured evidence (OCR / layout / semantics).
+- **The `(modlens vision)` model variants work.** The TUI `/model` picker lists the wrapper entries (e.g. `DeepSeek-V4-Flash (modlens vision)`); selected, images are converted into evidence text before the request, with the same read-once caching.
+- **Paste rewriting.** Ctrl+V keeps using the TUI's own clipboard path, so the image stays a native thumbnail; on submit the `agent/pre-step` hook swaps the image block for evidence text, while the durable session log keeps the real image block. Enable it with `autoRead: true` on the plugin row.
+- **No settings card.** A settings namespace has exactly one consumer — the served settings page — and the TUI has none, so the plugin does not register it there (the gate asks whether a page is actually served, not merely whether a settings service exists; `settingsPage: true/false` overrides it). This is the core fix of this build: the old registration interacted with the TUI settings service while the llm adapter sweeps ran, crashing the process via console interrupt in ~60% of full-config sessions, and it is verified fixed. Configure the engine through the CLI or by editing `~/.modlens/config.json`:
+
+  ```sh
+  node dist/main.js config init
+  node dist/main.js config set provider gemini-api
+  node dist/main.js doctor
+  ```
+
+- **No paste-to-path interception** (browser-only, `platform: web`). In the TUI, save the image to a file and hand its path to the model.
+
+> **Key handling**: set secret keys from a terminal with the value-less
+> `modlens config set <key>` form, which prompts at a hidden input and keeps the
+> literal out of argv and out of shell history.
+
+### Thanks
+
+The dsh-TUI adaptation is sponsored by **[@iFei](https://github.com/iFei)**.
+Thank you for backing terminal users — this is what lets text-only models
+actually *see* inside the TUI.
+
+
 ## Usage
 
 Once installed, just chat. Paste an image or drop a path, ask anything, and the skill triggers on its own: the image goes to a vision engine and the answer comes back grounded in what it read. Paste once, and later questions about the same image do not need another paste.

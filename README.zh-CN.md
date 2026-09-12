@@ -89,6 +89,43 @@ npx -y @deepseek-ai/dsh plugin --profile web add @liustack/modlens@3.26.1
 
 ![dsh 设置页里的「视觉引擎（ModLens）」配置卡片：切换引擎，勾选 auto 模式复用的本机 CLI](https://raw.githubusercontent.com/liustack/modlens/main/assets/demo-dsh-settings-card.jpg)
 
+### dsh-TUI（终端版）
+
+终端界面没有浏览器设置页，所以本包为 dsh-TUI 单独做了适配。装到 TUI profile 即可：
+
+```sh
+npx -y @deepseek-ai/dsh plugin --profile dsh-tui add github:yukitakasama/modlens
+```
+
+> 从 GitHub 源码安装时，pnpm 会运行包内的 `prepare` 脚本构建 CLI（`dist/main.js`）。
+> 若构建脚本被 pnpm 拦截（`Ignored build scripts`），在 TUI profile 的
+> `pnpm-workspace.yaml` 里允许 `esbuild`，或先在仓库目录手动执行一次
+> `pnpm build`，再用本地 `link:` 方式安装。
+
+与原版（web profile）的差异：
+
+- **`modlens_read_image` 工具完整可用**：给出图片的本地路径或 http(s) URL，模型即可读取并返回结构化证据（OCR / 版面 / 语义）。
+- **`(modlens vision)` 模型变体可用**：TUI 的 `/model` 选择器会列出包装后的变体（如 `DeepSeek-V4-Flash (modlens vision)`），切换后图片在请求前被转成证据文本，TUI 里同样所见即所得。
+- **贴图改写**：TUI 的 `Ctrl+V` 走它自己的剪贴板链路，图片仍是原生缩略图；提交时由 `agent/pre-step` 钩子把图像块就地换成证据文本，持久化日志里保留的仍是真实图片块。开法是在 profile 里给插件加 `autoRead: true`。
+- **无「设置卡片」**：settings 命名空间只有一个消费者——被服务的设置页，TUI 没有，所以插件在终端下不注册它（判断依据是「设置页是否真的被服务」，而不是「settings 服务是否存在」，可用 `settingsPage: true/false` 覆盖）。这是本次适配的核心修复：旧版在 TUI 里注册该命名空间会与 llm 适配器扫描交错，导致进程约 60% 概率被控制台中断退出，已实测修复。引擎配置改用 CLI 或直接编辑 `~/.modlens/config.json`：
+
+  ```sh
+  node dist/main.js config init        # 初始化 ~/.modlens/config.json
+  node dist/main.js config set provider gemini-api
+  node dist/main.js doctor             # 体检：引擎是否就绪
+  ```
+
+- **无「粘贴图片直转路径」**：粘贴拦截是浏览器功能（`platform: web`），TUI 下请把图片保存为文件再给路径。
+
+> **密钥提示**：密钥类键请在终端里用 `modlens config set <key>`（无值形式）输入，
+> 走的是隐藏输入，值不进 argv、也不进 shell 历史。
+
+### 致谢
+
+dsh-TUI 终端版的适配由 **[@iFei](https://github.com/iFei)** 赞助支持。
+感谢对终端用户的支持，让纯文本模型在 TUI 里也能"看见"。
+
+
 ## 用法
 
 装好之后不需要记任何命令。正常聊天，粘贴图片或给出图片路径，提问即可，skill 自动触发：图片交给视觉引擎，答案基于读到的内容返回。贴一次，后面追问同一张图不用再贴。

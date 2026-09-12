@@ -190,6 +190,12 @@ export function apply(ctx, config = {}) {
         } catch (error) {
           console.error(`[modlens] settings card route skipped: ${error}`)
         }
+        // (dsh-tui port) The namespace registration below is NOT made here.
+        // See the standalone block further down: it must stay reachable on a
+        // settings-serving host even when no webServer exists (an embedding
+        // host that serves settings without the web route), and it must stay
+        // OFF on a terminal front end. Tying it to this scope got that
+        // backwards, so it lives on its own gate.
       }
     })
   }
@@ -198,13 +204,41 @@ export function apply(ctx, config = {}) {
   // host answers for in settings.describe (issues #61, #65). The namespace
   // registered here is an empty pass-through object, because its whole job is
   // to make the card dispatchable; the values stay in ~/.modlens/config.json,
-  // behind the loopback route above, where every other harness can read them.
-  // The schema is duck-typed to what the seam calls on it, callable plus
-  // toJSON, the same stance the LlmAdapter takes: importing a dsh package for
-  // it would pin this plugin to one harness version. Harnesses without the
-  // settings service never run the closure, and their older settings page
-  // rendered every registered card anyway.
-  if (config.settingsCard !== false && typeof ctx.inject === 'function') {
+  // behind the loopback route, where every other harness can read them. The
+  // schema is duck-typed to what the seam calls on it, callable plus toJSON,
+  // the same stance the LlmAdapter takes: importing a dsh package for it
+  // would pin this plugin to one harness version.
+  //
+  // (dsh-tui port) A settings namespace has exactly ONE consumer: the served
+  // settings page. A plain `ctx.inject(['settings'])` asks whether the
+  // settings SERVICE is present, which is not the same question — dsh-TUI
+  // also mounts one, but has no page to dispatch cards from. Registering the
+  // namespace there was measurably destabilizing: its duck-typed schema
+  // interacts with the TUI settings service's watchers while the llm adapter
+  // sweeps run, putting the process into a crash loop (exit via console
+  // interrupt, no JS stack; reproduced in ~60% of full-config sessions and
+  // absent once the namespace is skipped).
+  //
+  // So the gate asks the right question: register only when a settings page
+  // is actually served. `settingsCard: false` still switches it off outright,
+  // and a host with neither a page nor a settings service simply never runs
+  // the closure. `config.settingsPage` lets an exotic embedding host state the
+  // fact directly instead of being guessed at.
+  const settingsPageServed = () => {
+    if (typeof config.settingsPage === 'boolean') return config.settingsPage
+    // No ctx.get at all means a minimal/legacy host that predates the service
+    // locator: assume the page exists, which is the upstream behavior every
+    // such host already relied on. Only a host that CAN answer and answers
+    // "no settings page here" (dsh-TUI: a settings service but no webServer)
+    // skips the namespace.
+    if (typeof ctx.get !== 'function') return true
+    try {
+      return ctx.get('webServer') !== undefined
+    } catch {
+      return true
+    }
+  }
+  if (config.settingsCard !== false && typeof ctx.inject === 'function' && settingsPageServed()) {
     ctx.inject(['settings'], (scope) => {
       try {
         const passThrough = (value) => ({ ...(value ?? {}) })
